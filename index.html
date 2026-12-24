@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Practice room</title>
+<style>
+:root{color-scheme:light}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#e6e0c6;color:#2a2924;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+form{background:#f6f2e2;border:1px solid #c2b996;padding:26px 26px 20px;width:min(300px,84vw)}
+h1{font:600 11px ui-monospace,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;color:#8a8574;margin:0 0 12px}
+input{width:100%;box-sizing:border-box;font:inherit;padding:9px 10px;border:1px solid #9d957a;background:#fff;border-radius:2px}
+button{margin-top:12px;width:100%;font:600 14px system-ui,sans-serif;padding:9px;border:0;border-radius:2px;background:#2a2924;color:#f6f2e2;cursor:pointer}
+p{margin:10px 0 0;font-size:13px;color:#b8402e;min-height:1.2em}
+</style></head><body>
+<form id="f" hidden><h1>Password</h1><input id="pw" type="password" autocomplete="current-password"><button>Open</button><p id="msg"></p></form>
+<script>
+// The lesson page and its files are scrambled (AES); the password unlocks them in this browser and is remembered on this device.
+(() => {
+  const SALT = 'da1979f6e4153c069839c48f146c87bd', ITER = 300000;
+  const hex = h => new Uint8Array(h.match(/../g).map(x => parseInt(x, 16)));
+  const b64 = a => { let s = ''; new Uint8Array(a).forEach(c => { s += String.fromCharCode(c); }); return btoa(s); };
+  const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  let page = null;
+  const getPage = () => page || (page = fetch('p.bin', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('page ' + r.status); return r.arrayBuffer(); }));
+  async function unlock(raw) {
+    const k = await crypto.subtle.importKey('raw', raw, 'AES-CBC', false, ['decrypt']);
+    const b = await getPage();
+    const d = await crypto.subtle.decrypt({ name: 'AES-CBC', iv: new Uint8Array(b, 0, 16) }, k, new Uint8Array(b, 16));
+    const t = new TextDecoder().decode(d);
+    if (!t.startsWith('SPL1\n')) throw new Error('wrong');
+    localStorage.setItem('splk', b64(raw));
+    document.open(); document.write(t.slice(5)); document.close();
+  }
+  async function derive(pw) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+    return crypto.subtle.deriveBits({ name: 'PBKDF2', salt: hex(SALT), iterations: ITER, hash: 'SHA-256' }, base, 256);
+  }
+  const f = document.getElementById('f'), msg = document.getElementById('msg'), pw = document.getElementById('pw');
+  f.onsubmit = async e => {
+    e.preventDefault(); msg.textContent = 'Opening…';
+    try { await unlock(await derive(pw.value.trim())); }
+    catch (err) { msg.textContent = err.message === 'wrong' || err.name === 'OperationError' ? 'Wrong password.' : 'Couldn’t load: ' + err.message; }
+  };
+  const saved = localStorage.getItem('splk');
+  (saved ? unlock(unb64(saved)) : Promise.reject()).catch(() => { localStorage.removeItem('splk'); f.hidden = false; pw.focus(); });
+})();
+</script></body></html>
